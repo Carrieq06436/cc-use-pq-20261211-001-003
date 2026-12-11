@@ -1,6 +1,6 @@
 import { stages } from "../intake/catalog.js";
 import { assertThat, choose, number } from "../intake/guards.js";
-import { totals as financialTotals } from "./financial.js";
+import { currentAmount, totals as financialTotals } from "./financial.js";
 import { classifySignal } from "../intake/triage.js";
 
 export function dashboard(state) {
@@ -17,8 +17,8 @@ export function dashboard(state) {
     total: all.length,
     byStage,
     dual: {
-      administrative: substantiated.reduce((sum, row) => sum + (row.fine?.amount ?? 0), 0),
-      rescue: substantiated.reduce((sum, row) => sum + (row.rescue?.amount ?? 0), 0),
+      administrative: substantiated.reduce((sum, row) => sum + (row.fine ? currentAmount(row.fine) : 0), 0),
+      rescue: substantiated.reduce((sum, row) => sum + (row.rescue ? currentAmount(row.rescue) : 0), 0),
       pending: substantiated.filter((row) => !row.fine || !row.rescue).length,
     },
     recovery: financialTotals(all),
@@ -59,8 +59,14 @@ export function freeze(state, raw) {
       stage: row.stage,
       point: row.point,
       outcome: row.assessment?.outcome ?? null,
-      fine: row.fine ? { amount: row.fine.amount, receipts: [...row.fine.receipts] } : null,
-      rescue: row.rescue ? { amount: row.rescue.amount, receipts: [...row.rescue.receipts] } : null,
+      fine: row.fine ? { amount: currentAmount(row.fine), receipts: [...row.fine.receipts] } : null,
+      rescue: row.rescue
+        ? {
+            amount: currentAmount(row.rescue),
+            receipts: [...row.rescue.receipts],
+            refunds: [...(row.rescue.refunds ?? [])],
+          }
+        : null,
       deadline: row.remedy?.deadline ?? null,
       verified: row.remedy?.verified?.passed ?? null,
     }));
@@ -90,6 +96,9 @@ export function exportDashboard(data) {
     ["行政处理合计", data.dual.administrative],
     ["救援费用核定合计", data.dual.rescue],
     ["已回收", data.recovery.received],
+    ["已退款", data.recovery.refunded],
+    ["待退", data.recovery.pending],
+    ["净收", data.recovery.net],
     ["待回收", data.recovery.balance],
   ];
   const cell = (value) => '"' + String(value ?? "").replaceAll('"', '""') + '"';

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { Rejection, assertThat, number } from "../intake/guards.js";
 import { departments } from "../intake/catalog.js";
 import { openLedger } from "./ledger.js";
-import { attachmentBody, detail, evidencePage, list } from "./projections.js";
+import { attachmentBody, detail, evidencePage, financeBasis, list } from "./projections.js";
 import { dashboard, exportDashboard, published, trend } from "./report.js";
 import { integrity, stageMovement } from "./integrity.js";
 import { search } from "./search.js";
@@ -96,6 +96,8 @@ export function createApp(webRoot, dbPath = ":memory:") {
         });
       if (path === "/api/events") return send(res, { revision: state.revision, events: state.events });
       if (path === "/api/case") return send(res, detail(state, p.get("id")));
+      if (path === "/api/finance-basis")
+        return send(res, financeBasis(state, p.get("id"), { version: integerParam(p, "version") }));
       if (path === "/api/evidence")
         return send(
           res,

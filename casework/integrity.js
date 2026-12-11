@@ -1,13 +1,19 @@
 import { seal } from "../intake/evidence.js";
 import { departments, stages } from "../intake/catalog.js";
-import { totals } from "./financial.js";
+import { settlement, totals } from "./financial.js";
 
 function recordCheck(record) {
   const issues = [];
   if (record.evidenceSeal !== seal(record)) issues.push("证据摘要与当前案卷不一致");
   if (record.assessment && record.assessment.seal !== record.evidenceSeal) issues.push("调查依据封印已变化");
-  if (record.fine && record.fine.receipts.reduce((sum, row) => sum + row.amount, 0) > record.fine.amount) issues.push("行政到账超过核定金额");
-  if (record.rescue && record.rescue.receipts.reduce((sum, row) => sum + row.amount, 0) > record.rescue.amount) issues.push("救援到账超过核定金额");
+  const money = (item, label) => {
+    if (!item) return;
+    const value = settlement(item);
+    if (value.net > Math.max(item.amount, value.assessed)) issues.push(label + "净收超过核定金额");
+    if (value.pending > value.refundDue) issues.push(label + "待退登记超过应退金额");
+  };
+  money(record.fine, "行政");
+  money(record.rescue, "救援");
   if (record.stage === "remedy" && (!record.fine || !record.rescue || !record.remedy)) issues.push("整改阶段缺少双责任或整改要求");
   if (record.stage === "closed" && !record.review) issues.push("闭环案卷缺少监督复核结论");
   if (record.assessment?.outcome === "substantiated" && (!record.fine || !record.rescue)) issues.push("属实案卷缺少双项责任核定");

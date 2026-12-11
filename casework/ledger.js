@@ -45,6 +45,11 @@ export function openLedger(path) {
           return { replay: true, receipt: JSON.parse(prior.result) };
         }
         const result = apply(current(), raw);
+        if (result.replay) {
+          save.run(key, signature, JSON.stringify(result.receipt));
+          db.exec("COMMIT");
+          return { replay: true, receipt: result.receipt };
+        }
         append.run(result.state.revision, JSON.stringify(result.state));
         save.run(key, signature, JSON.stringify(result.receipt));
         db.exec("COMMIT");

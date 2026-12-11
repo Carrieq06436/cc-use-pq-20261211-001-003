@@ -8,6 +8,8 @@ function summary(data) {
       ["行政处理合计", data.dual.administrative],
       ["救援费用核定", data.dual.rescue],
       ["已回收", data.recovery.received],
+      ["待退", data.recovery.pending],
+      ["净收", data.recovery.net],
       ["待回收", data.recovery.balance],
       ["双项待核", data.dual.pending],
       ["整改逾期", data.overdue.length],

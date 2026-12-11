@@ -119,8 +119,7 @@ function work(record, revision, now, send) {
       ),
     );
   if (record.fine) {
-    const received = record.fine.receipts.reduce((sum, row) => sum + row.amount, 0),
-      balance = record.fine.amount - received;
+    const balance = record.fine.balance;
     if (balance > 0)
       actions.push(
         form(
@@ -153,7 +152,7 @@ function work(record, revision, now, send) {
       table(
         "行政处理到账",
         ["凭据", "金额", "时点"],
-        record.fine.receipts.map((row) => [row.reference, row.amount, minute(row.minute)]),
+        record.fine.receipts.map((row) => [row.reference ?? "已确认", row.amount, minute(row.minute)]),
       ),
     );
   }

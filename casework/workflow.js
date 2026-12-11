@@ -3,7 +3,7 @@ import { attachment, seal } from "../intake/evidence.js";
 import { assertThat, choose, number, text } from "../intake/guards.js";
 import { clone } from "./state.js";
 import { freeze } from "./report.js";
-import { postReceipt } from "./financial.js";
+import { postReceipt, correctCost, postRefund, confirmRefund } from "./financial.js";
 import { sourceReview } from "../intake/triage.js";
 
 function actor(state, raw, capability) {
@@ -118,8 +118,11 @@ function rescue(state, raw) {
     operationId: text(raw.operationId, "救援行动编号", 60),
     minutes: number(raw.minutes, 0, 10000, "救援时长"),
     minute: raw.minute,
+    effectiveMinute: raw.minute,
     status: amount === 0 ? "not-invoiced" : "assessed",
     receipts: [],
+    corrections: [],
+    refunds: [],
   };
   return record;
 }
@@ -163,6 +166,40 @@ function collectRescue(state, raw) {
     record = getCase(state, raw.id);
   postReceipt(record, "rescue", raw, department.name);
   return record;
+}
+function correctRescue(state, raw) {
+  const department = actor(state, raw, "correct-cost"),
+    record = getCase(state, raw.id);
+  correctCost(record, raw, department.name);
+  return record;
+}
+function refundRescue(state, raw) {
+  const department = actor(state, raw, "refund-rescue"),
+    record = getCase(state, raw.id),
+    { entry, replay } = postRefund(record, raw, department.name);
+  if (!replay) entry.registeredRevision = state.revision + 1;
+  return {
+    record,
+    receipt: { refund: entry.reference, amount: entry.amount, status: entry.status, replay },
+    replay,
+  };
+}
+function confirmRescueRefund(state, raw) {
+  const department = actor(state, raw, "confirm-refund"),
+    record = getCase(state, raw.id),
+    { entry, replay } = confirmRefund(record, raw, department.name);
+  if (!replay) entry.paidRevision = state.revision + 1;
+  return {
+    record,
+    receipt: {
+      refund: entry.reference,
+      amount: entry.amount,
+      status: entry.status,
+      paidMinute: entry.paidMinute,
+      replay,
+    },
+    replay,
+  };
 }
 function verifyRemedy(state, raw) {
   const item = actor(state, raw, "verify"),
@@ -220,13 +257,50 @@ const handlers = {
   tick,
   collectFine,
   collectRescue,
+  correctRescue,
+  refundRescue,
+  confirmRefund: confirmRescueRefund,
 };
+function refundReplay(before, raw) {
+  if (!["refundRescue", "confirmRefund"].includes(raw.action) || typeof raw.reference !== "string") return null;
+  const person = Object.hasOwn(departments, raw.actor ?? "") ? departments[raw.actor] : null;
+  if (!person?.can.includes(raw.action === "refundRescue" ? "refund-rescue" : "confirm-refund")) return null;
+  const record = Object.hasOwn(before.cases, raw.id) ? before.cases[raw.id] : null,
+    entry = record?.rescue?.refunds?.find((row) => row.reference === raw.reference.trim());
+  if (!entry) return null;
+  const paid = entry.status === "completed";
+  if (raw.action === "refundRescue") {
+    if (!Number.isSafeInteger(raw.amount) || raw.amount !== entry.amount) return null;
+  } else if (!paid) return null;
+  return {
+    state: before,
+    replay: true,
+    receipt: {
+      revision: before.revision,
+      id: record.id,
+      stage: record.stage,
+      minute: raw.minute,
+      replay: true,
+      refund: { refund: entry.reference, amount: entry.amount, status: entry.status, replay: true },
+    },
+  };
+}
 export function apply(before, raw) {
+  const replay = refundReplay(before, raw);
+  if (replay) return replay;
   assertThat(raw.revision === before.revision, "stale", "案卷状态已更新，请刷新", 409, { revision: before.revision });
   number(raw.minute, before.minute, 1440, "办理时点");
   const state = clone(before),
     fn = choose(handlers, raw.action, "办理动作"),
-    record = fn(state, raw);
+    result = fn(state, raw),
+    record = result.record ?? result,
+    actionReceipt = result.receipt ?? null;
+  if (result.replay) {
+    return {
+      state: before,
+      receipt: { revision: before.revision, id: record.id, stage: record.stage, minute: raw.minute, replay: true, ...actionReceipt },
+    };
+  }
   state.minute = raw.minute;
   const sequence = ++state.revision;
   state.events.push({
@@ -239,7 +313,6 @@ export function apply(before, raw) {
     evidenceSeal: record.evidenceSeal,
     evidenceIds: record.evidence?.map((file) => file.id) ?? [],
     published: record.published?.name ?? null,
-    receipt: record.receipt ?? null,
   });
   return {
     state,
@@ -248,6 +321,7 @@ export function apply(before, raw) {
       id: record.id,
       stage: record.stage,
       minute: raw.minute,
+      ...(actionReceipt ? { refund: actionReceipt } : {}),
     },
   };
 }

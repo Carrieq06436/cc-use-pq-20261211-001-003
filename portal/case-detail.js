@@ -49,6 +49,19 @@ export async function detail(root, signal) {
     data.events.map((row) => [row.sequence, minute(row.minute), row.action, row.stage, row.actor]),
   );
   const assessment = data.assessment ? panel(el("h2", {}, "调查结论"), el("p", {}, data.assessment.summary), el("p", {}, data.assessment.outcome), el("p", { class: "muted" }, "引用证据封印 " + data.assessment.seal)) : null;
+  const money = data.rescue
+    ? panel(
+        el("h2", {}, "救援费用余额"),
+        metrics([
+          ["原核定", data.rescue.originalAmount],
+          ["现核定", data.rescue.assessed],
+          ["实收", data.rescue.received],
+          ["待退", data.rescue.pending],
+          ["已退", data.rescue.refunded],
+          ["净余额", data.rescue.netBalance],
+        ]),
+      )
+    : null;
   root.replaceChildren(
     el("h1", {}, data.id + " · " + data.status),
     panel(
@@ -62,6 +75,7 @@ export async function detail(root, signal) {
       el("p", {}, data.summary),
     ),
     assessment,
+    money,
     panel(show, evidence),
     events,
   );
